@@ -1,0 +1,6 @@
+*.sh text eol=lf
+gradlew text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.kt text eol=lf
+*.kts text eol=lf
