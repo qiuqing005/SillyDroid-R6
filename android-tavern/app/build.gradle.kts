@@ -70,7 +70,7 @@ val releaseSigningKeyPassword = resolveReleaseSigningValue(
 
 fun resolveAndroidVersionCode(rawValue: String): Int {
     if (rawValue.isBlank()) {
-        return 1810001070
+        return 1810001072
     }
 
     return rawValue.toIntOrNull()?.takeIf { it > 0 }

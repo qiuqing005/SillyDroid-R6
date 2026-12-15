@@ -1,11 +1,12 @@
-# SillyDroid R6.2
+# SillyDroid R6.3
 
-面向 Android 10 及以上 ARM64 设备的非官方修改版。基于 [SillyDroid 1.0.1.69](https://github.com/jialmaster/SillyDroid/tree/725b5938ab17e1f8181b375affc4a23588f8845b) 和 [SillyTavern 1.19.1](https://github.com/SillyTavern/SillyTavern/tree/82b64a45c34facbc98ff4b9f33c067d3ccab6a17)，2026-12-14 整理。[独立网页版](https://github.com/qiuqing005/SillyTavern-R6) 可单独运行。
+面向 Android 10 及以上 ARM64 设备的非官方修改版。基于 [SillyDroid 1.0.1.69](https://github.com/jialmaster/SillyDroid/tree/725b5938ab17e1f8181b375affc4a23588f8845b) 和 [SillyTavern 1.19.1](https://github.com/SillyTavern/SillyTavern/tree/82b64a45c34facbc98ff4b9f33c067d3ccab6a17)，2026-12-15 整理。[独立网页版](https://github.com/qiuqing005/SillyTavern-R6) 可单独运行。
 
-**许可分开适用。** Android 宿主和宿主构建工具按 [PolyForm Noncommercial 1.0.0](LICENSE) 公开源码，仅限许可允许的用途。内置 SillyTavern 单独受 [AGPL-3.0](server/LICENSE) 约束。请同时阅读 [第三方声明](THIRD_PARTY_NOTICES.md)。本仓库只发布源码，未附带 APK、运行时镜像、签名材料或私人数据。
+**许可分开适用。** Android 宿主和宿主构建工具按 [PolyForm Noncommercial 1.0.0](LICENSE) 公开源码，仅限许可允许的用途。内置 SillyTavern 单独受 [AGPL-3.0](server/LICENSE) 约束。请同时阅读 [第三方声明](THIRD_PARTY_NOTICES.md)。[下载 R6.3 正式签名 APK、运行时源码和校验文件](https://github.com/qiuqing005/SillyDroid-R6/releases/tag/v6.3.0)。升级前请备份数据。
 
-## R6.2 改动
+## R6.3 改动
 
+- 降低长回复流式输出时的解析和渲染开销，保留原刷新设置和插件事件顺序。启用平滑流式时，新数据和结束信号会加快积压内容的显示。
 - 安卓本地服务使用打包好的依赖、预编译前端库和启动包。宿主验证本次启动的服务身份，再打开本机页面。预编译库不匹配时恢复常规编译。
 - 先加载账号实际选择的界面和输入框。设置保存带版本校验。长对话流式输出复用不变的段落，并保留格式化钩子、最终完整渲染及保存。
 - NVWA 液态玻璃为可选扩展，详见 [内置服务说明](server/README.md)。普通构建无需插件、壁纸或字体。无法保证所有第三方扩展和机型表现一致。

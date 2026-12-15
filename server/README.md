@@ -1,6 +1,6 @@
-# SillyTavern 1.19.1 for SillyDroid R6.2
+# SillyTavern 1.19.1 for SillyDroid R6.3
 
-本目录基于 [SillyTavern 1.19.1](https://github.com/SillyTavern/SillyTavern/tree/82b64a45c34facbc98ff4b9f33c067d3ccab6a17)，于 2026-12-14 整理为 R6.2。版权归上游贡献者及相应修改者所有，本目录按 [GNU AGPL-3.0](LICENSE) 发布。安卓宿主另有许可。
+本目录基于 [SillyTavern 1.19.1](https://github.com/SillyTavern/SillyTavern/tree/82b64a45c34facbc98ff4b9f33c067d3ccab6a17)，于 2026-12-15 整理为 R6.3。版权归上游贡献者及相应修改者所有，本目录按 [GNU AGPL-3.0](LICENSE) 发布。安卓宿主另有许可。
 
 本分支对账号外观、设置保存、长对话增量渲染做了调整，并包含安卓本地就绪检查、回环传输及前端预编译支持。默认端口为 18069。完整 APK 构建步骤见 [仓库首页](https://github.com/qiuqing005/SillyDroid-R6)。
 
