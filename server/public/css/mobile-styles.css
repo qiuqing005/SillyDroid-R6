@@ -273,6 +273,72 @@
         display: none;
     }
 
+    /* A :has() on body invalidates the transcript when extensions update
+       slider and glass styles. Check the navbar and its siblings instead. */
+    #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)) {
+        /* Keep sibling and descendant checks separate so opening a nested
+           popup invalidates the navbar even when the drawer was open first. */
+        &:has(.drawer-content:is(.maximized, .open)),
+        &:has(~ :is(.drawer-content.maximized, .drawer-content.open, #character_popup.open)),
+        &:has(~ * :is(.drawer-content.maximized, .drawer-content.open, #character_popup.open)),
+        :is(.drawer-content.maximized, .drawer-content.open, #character_popup.open) ~ & {
+            z-index: 4005;
+        }
+    }
+
+    /* Avoid compiling gradients and blurred inset shadows on the first frame. */
+    #user-settings-block h4,
+    :where(#user-settings-block) .standoutHeader {
+        background-image: none;
+        background-color: var(--black30a);
+    }
+
+    :where(#user-settings-block) hr {
+        background-image: none;
+        background-color: var(--SmartThemeBodyColor);
+    }
+
+    :where(#user-settings-block) input:is([type="checkbox"], [type="range"]) {
+        box-shadow: none;
+        --st-slider-inset: none;
+    }
+
+    /* Only the built-in mobile settings drawer slides at its final size.
+       Themes can still supply their own transitions and animation duration. */
+    @supports (transition-behavior: allow-discrete) and (translate: 0 -12px) {
+        :where(body:not(.movingUI) #user-settings-button) > .drawer-content:where(#user-settings-block:not(.maximized)) {
+            height: auto;
+            overflow-y: auto;
+            transition-property: opacity, translate, display;
+
+            &.openDrawer {
+                animation: none;
+            }
+
+            &.closedDrawer {
+                pointer-events: none;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                transition: none;
+            }
+
+            @media (prefers-reduced-motion: no-preference) {
+                &.closedDrawer {
+                    opacity: 0;
+                    translate: 0 -12px;
+                }
+
+                @starting-style {
+                    &.openDrawer {
+                        opacity: 0;
+                        translate: 0 -12px;
+                    }
+                }
+            }
+        }
+    }
+
     #select_chat_popup {
         align-items: start;
         height: min-content;

@@ -9,7 +9,8 @@
 ### SillyTavern
 
 - 项目地址：https://github.com/SillyTavern/SillyTavern
-- `server/` 包含 SillyTavern 1.19.1 的 R6.4 修改源码，由宿主作为独立本地服务启动。
+- `server/` 包含 SillyTavern 1.19.1 的 R7.1 修改源码，由宿主作为独立本地服务启动。
+- Rust WebAssembly 模块随服务分发，[源码与构建说明](server/tools/chat-core/README.md) 和 [依赖版本](server/tools/chat-core/Cargo.lock) 位于 `server/tools/chat-core/`。
 - 许可证：[AGPL-3.0](server/LICENSE)，该目录不适用宿主的非商业限制。
 
 ### Termux 生态运行时资源

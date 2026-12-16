@@ -1,10 +1,29 @@
-# SillyDroid R6.4
+# SillyDroid R7.1
 
 面向 Android 10 及以上 ARM64 设备的非官方修改版。基于 [SillyDroid 1.0.1.69](https://github.com/jialmaster/SillyDroid/tree/725b5938ab17e1f8181b375affc4a23588f8845b) 和 [SillyTavern 1.19.1](https://github.com/SillyTavern/SillyTavern/tree/82b64a45c34facbc98ff4b9f33c067d3ccab6a17)，2026-12-16 更新。[独立网页版](https://github.com/qiuqing005/SillyTavern-R6) 可单独运行。
 
-**许可分开适用。** Android 宿主和宿主构建工具按 [PolyForm Noncommercial 1.0.0](LICENSE) 公开源码，仅限许可允许的用途。内置 SillyTavern 单独受 [AGPL-3.0](server/LICENSE) 约束。请同时阅读 [第三方声明](THIRD_PARTY_NOTICES.md)。[下载 R6.4 正式签名 APK、运行时源码和校验文件](https://github.com/qiuqing005/SillyDroid-R6/releases/tag/v6.4.0)。升级前请备份数据。
+**许可分开适用。** Android 宿主和宿主构建工具按 [PolyForm Noncommercial 1.0.0](LICENSE) 公开源码，仅限许可允许的用途。内置 SillyTavern 单独受 [AGPL-3.0](server/LICENSE) 约束。请同时阅读 [第三方声明](THIRD_PARTY_NOTICES.md)。[下载 R7.1 正式签名 APK、运行时源码和校验文件](https://github.com/qiuqing005/SillyDroid-R6/releases/tag/v7.1.0)。升级前请备份数据。
 
-## 启动性能
+## 万条聊天读档
+
+R7.1 包含手机用户设置抽屉优化和 Rust WebAssembly 消息索引。内置服务在保存时更新索引并准备响应，读档时校验内容。保留 JSONL 存档格式和普通插件接口。正式包名 `com.jm.sillydroid.r6`，版本码 `1810001078`，调试版数据不会自动迁入正式版。
+
+| 操作（毫秒） | 官方 1.19.1 | R7 核心预览 | R7.1 APK 内置服务 |
+| --- | ---: | ---: | ---: |
+| 不同文件首次读档 | 70.024 | 72.238 | **33.398** |
+| 同文件重复读档 | 67.224 | 72.278 | **17.672** |
+| 追加后读档 | 71.336 | 64.004 | **14.791** |
+| 编辑后读档 | 70.117 | 65.029 | **15.549** |
+| 删除后读档 | 69.308 | 64.001 | **14.795** |
+| 追加保存 | 74.430 | 76.144 | 88.866 |
+| 编辑保存 | 72.831 | 75.855 | 86.366 |
+| 删除保存 | 71.764 | 73.584 | 91.706 |
+
+在 Windows 上使用 Node.js 22.19.0 运行解包后的服务，未测 Android 真机。4,464,027 字节合成聊天，每项 15 次取中位数，从本机 HTTP 请求开始计至响应体接收完毕。保留系统页缓存，关闭自动备份。R7.1 保存时校验版本，耗时增加约 14 至 20 毫秒。
+
+索引适用于 64 KiB 至 8 MiB 的聊天。渐进恢复开启且扩展兼容时，长会话可先接收最近 30 条。完整历史就绪后才允许发送和保存。当前会话带版本的保存可识别其他设备的改动。详见[索引、兼容策略与限制](server/tools/chat-core/README.md)。
+
+## R6.4 启动性能记录
 
 同一份 240 条聊天记录，从页面导航开始计时。就绪时间取聊天读取、聊天加载事件和应用初始化全部完成的时刻。各组为 3 次独立测试的中位数，单位为秒。
 

@@ -112,7 +112,9 @@ const app = express();
 app.use(helmet({
     contentSecurityPolicy: false,
 }));
-app.use(compression({ filter: (req, res) => !localTransfer(req) && compression.filter(req, res) }));
+app.use(compression({
+    filter: (req, res) => !localTransfer(req) && (res.getHeader('Content-Type') === 'application/x-ndjson' || compression.filter(req, res)),
+}));
 app.use(responseTime());
 
 app.use(bodyParser.json({ limit: '500mb' }));

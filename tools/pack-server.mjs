@@ -15,7 +15,7 @@ const output = path.join(root, 'android-tavern/app/src/main/assets/bootstrap/ser
 const require = createRequire(path.join(source, 'package.json'));
 const tag = require('./package.json').version;
 assert.equal(tag, '1.19.1');
-const payloadVersion = tag + '-r6.4';
+const payloadVersion = tag + '-r7.1';
 const runtimeRid = 'linux-arm64';
 const archiveFile = 'server-source.zip';
 const archive = require('archiver')('zip', { zlib: { level: 6 }, statConcurrency: 1 });
