@@ -9,7 +9,7 @@
 ### SillyTavern
 
 - 项目地址：https://github.com/SillyTavern/SillyTavern
-- 用途：`server/` 包含 SillyTavern 1.19.1 的 R6.3 修改源码，由宿主作为独立本地服务启动。
+- `server/` 包含 SillyTavern 1.19.1 的 R6.4 修改源码，由宿主作为独立本地服务启动。
 - 许可证：[AGPL-3.0](server/LICENSE)，该目录不适用宿主的非商业限制。
 
 ### Termux 生态运行时资源
