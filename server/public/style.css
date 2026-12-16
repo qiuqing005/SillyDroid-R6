@@ -4247,7 +4247,7 @@ input[type='checkbox'].del_checkbox {
     border-radius: 7px 7px 0 0 !important;
     background-size: 70% 100% !important;
     background-repeat: no-repeat !important;
-    box-shadow: inset 0 0 2px var(--black50a) !important;
+    box-shadow: var(--st-slider-inset, inset 0 0 2px var(--black50a)) !important;
     cursor: ew-resize !important;
     filter: brightness(0.75)
 }
@@ -5470,10 +5470,12 @@ body:not(.caption) .mes_img_caption {
 
 }
 
-body:has(.drawer-content.maximized) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)),
-body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)),
-body:has(#character_popup.open) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)) {
-    z-index: 4005;
+@media not screen and (max-width: 1000px) {
+    body:has(.drawer-content.maximized) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)),
+    body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)),
+    body:has(#character_popup.open) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)) {
+        z-index: 4005;
+    }
 }
 
 .drawer {

@@ -94,10 +94,41 @@ export function schedulePanel(task) {
     panels.push(task);
 }
 
+// Prime the real controls once, without toggling drawer classes, changing inline
+// styles, or leaving a hidden panel that jQuery would consider visible.
+function prepareMobileSettings() {
+    if (!window.requestIdleCallback || !window.matchMedia('(max-width: 1000px)').matches) return;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    for (const type of ['pointerdown', 'keydown', 'beforeinput', 'compositionstart']) {
+        window.addEventListener(type, cancel, { capture: true, passive: true, signal: controller.signal });
+    }
+    let retries = 4;
+    const prepare = deadline => {
+        if (controller.signal.aborted) return;
+        if (deadline.timeRemaining() < 35 && retries-- > 0) {
+            setTimeout(() => window.requestIdleCallback(prepare), 140);
+            return;
+        }
+        cancel();
+        if (deadline.timeRemaining() < 35 || document.hidden || navigator.scheduling?.isInputPending?.()) return;
+        const panel = document.querySelector('#user-settings-button > #user-settings-block.closedDrawer');
+        if (!panel?.animate || !panel.getAnimations || panel.getClientRects().length || panel.getAnimations().length) return;
+        const measure = panel.animate({ display: 'block', visibility: 'hidden', height: 'auto', overflowY: 'auto' }, { duration: 0, fill: 'both' });
+        try {
+            void panel.offsetHeight;
+        } finally {
+            measure.cancel();
+        }
+    };
+    setTimeout(() => window.requestIdleCallback(prepare), 400);
+}
+
 export async function finishPanels() {
     interactive = true;
     const results = await Promise.allSettled(panels.splice(0).map(task => Promise.resolve().then(task)));
     const failed = results.filter(result => result.status === 'rejected');
     for (const result of failed) console.warn('Optional panel initialization failed', result.reason);
     document.documentElement.dataset.stPanelsReady = failed.length ? 'degraded' : 'true';
+    prepareMobileSettings();
 }
