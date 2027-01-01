@@ -21,7 +21,14 @@ export PATH
 cd "$TAVERN_SERVER_DIR"
 
 # 用户数据必须落到宿主持久目录，避免 APK 覆盖安装后把角色、聊天和配置一起替换掉。
-mkdir -p "$TAVERN_DATA_ROOT/config" "$TAVERN_DATA_ROOT/data" "$TAVERN_DATA_ROOT/plugins" "$TAVERN_DATA_ROOT/extensions"
+user_data="${SILLYDROID_USER_DATA:-$TAVERN_DATA_ROOT/data}"
+if [ "$user_data" = "$TAVERN_DATA_ROOT/data" ]; then
+    mkdir -p "$user_data"
+elif [ ! -d "$user_data" ] || [ ! -r "$user_data" ] || [ ! -w "$user_data" ]; then
+    echo "当前数据目录不可用，请在数据与维护中恢复权限。" >&2
+    exit 1
+fi
+mkdir -p "$TAVERN_DATA_ROOT/config" "$TAVERN_DATA_ROOT/plugins" "$TAVERN_DATA_ROOT/extensions"
 
 # 根 config.yaml 是唯一真实配置文件；旧 data/server/config/config.yaml 只在迁移时读取一次，不再维护。
 sh "$BOOTSTRAP_ROOT/scripts/migrate-tavern-root-config.sh"
@@ -139,5 +146,5 @@ esac
 exec "$NODE_BIN" server.js \
     --port "$TAVERN_PORT" \
     --browserLaunchEnabled false \
-    --dataRoot "$TAVERN_DATA_ROOT/data" \
+    --dataRoot "$user_data" \
     --configPath "$TAVERN_SERVER_DIR/config.yaml"

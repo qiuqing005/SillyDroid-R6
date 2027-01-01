@@ -72,6 +72,7 @@ class HostConsoleSessionStore(
     private val initializationMutex = Mutex()
     private val _state = MutableStateFlow(HostConsoleSessionState())
     private var currentSession: HostConsoleSessionHandle? = null
+    private var dataLocationChanged = false
 
     val state: StateFlow<HostConsoleSessionState> = _state.asStateFlow()
 
@@ -101,6 +102,12 @@ class HostConsoleSessionStore(
 
     fun currentSessionOrNull(): HostConsoleSessionHandle? {
         return currentSession
+    }
+
+    fun markDataLocationChanged() {
+        val session = currentSession?.takeIf { it.isRunning } ?: return
+        dataLocationChanged = true
+        _state.value = readyState(session, "")
     }
 
     private suspend fun createNewSession(): HostConsoleSessionHandle {
@@ -146,6 +153,7 @@ class HostConsoleSessionStore(
                 }
             )
             currentSession = session
+            dataLocationChanged = false
             _state.value = readyState(session, "终端已连接。")
             return session
         } catch (exception: Exception) {
@@ -170,7 +178,7 @@ class HostConsoleSessionStore(
             phase = HostConsolePhase.READY,
             sessionId = session.sessionId,
             title = titleOverride,
-            statusMessage = statusMessage,
+            statusMessage = if (dataLocationChanged) "此终端仍指向旧数据目录。操作新存档前请重置会话。" else statusMessage,
             details = "当前 shell 会在同一次 app 进程里复用；只有手动重置或进程死亡才会重建。",
             progressPercent = null,
             isRunning = session.isRunning

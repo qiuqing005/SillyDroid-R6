@@ -12,7 +12,7 @@ class HostExtensionDirectoriesProvider(context: Context) : ExtensionDirectoriesP
         paths.ensureWorkingDirectories()
         return ExtensionDirectories(
             globalExtensionsDir = File(paths.serverDataDir, "extensions"),
-            userExtensionsDir = File(File(paths.serverDataDir, "data"), "default-user/extensions"),
+            userExtensionsDir = File(paths.userDataDir, "default-user/extensions"),
             serverPluginsDir = File(paths.serverDataDir, "plugins"),
             bundledExtensionsDir = File(paths.bootstrapRoot, "bundled-extensions"),
             defaultExtensionsConfigFile = File(paths.bootstrapRoot, "default-extensions/sillydroid-build-config.json")

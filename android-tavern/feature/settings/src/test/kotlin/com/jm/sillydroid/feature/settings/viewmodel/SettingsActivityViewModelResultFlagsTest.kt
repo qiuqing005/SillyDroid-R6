@@ -68,6 +68,18 @@ class SettingsActivityViewModelResultFlagsTest {
     }
 
     @Test
+    fun `data location restart refreshes the page without deleting cookies or site storage`() {
+        val viewModel = SettingsActivityViewModel(FakeHostPreferencesRepository())
+
+        viewModel.markDataLocationRestart()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.shouldStartBootstrap)
+        assertTrue(state.shouldForceFreshWebViewLoad)
+        assertEquals(BrowserDataClearTarget.RESOURCE_CACHE.mask, state.browserDataClearMask)
+    }
+
+    @Test
     fun `background health check defaults off and persists toggle`() {
         val repository = FakeHostPreferencesRepository()
         val viewModel = SettingsActivityViewModel(repository)

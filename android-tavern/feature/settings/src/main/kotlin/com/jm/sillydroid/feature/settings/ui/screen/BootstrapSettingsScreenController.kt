@@ -76,7 +76,11 @@ class BootstrapSettingsScreenController(
 ) {
     private var selectedTab = SettingsTab.DATA
     private var bannerIsError = false
-    private var busy = false
+    private var taskBusy = false
+    private var extensionsBusy = false
+    private var locationBusy = false
+    private var dataAvailable = false
+    private val busy get() = taskBusy || extensionsBusy || locationBusy
     private var hasUnsavedChanges = false
     private var restartServicePending = false
     private var bottomActionBarVisible = false
@@ -100,7 +104,24 @@ class BootstrapSettingsScreenController(
     }
 
     fun setBusy(busy: Boolean) {
-        this.busy = busy
+        taskBusy = busy
+        applyBusyState()
+    }
+
+    // 初次加载配置和扩展清单可并行完成。各自释放自己的锁，避免在目录切换期间误解锁。
+    fun setExtensionsBusy(busy: Boolean) {
+        extensionsBusy = busy
+        applyBusyState()
+    }
+
+    fun setDataLocationState(busy: Boolean, available: Boolean) {
+        if (locationBusy == busy && dataAvailable == available) return
+        locationBusy = busy
+        dataAvailable = available
+        applyBusyState()
+    }
+
+    private fun applyBusyState() {
         syncGlobalLoadingIndicator()
         // 宿主数据、扩展安装、日志导出、保存启动等任务不能并行触发；
         // busy 期间统一锁住所有会切页、写数据或发起异步任务的入口，避免状态交错。
@@ -122,10 +143,10 @@ class BootstrapSettingsScreenController(
         hostDisplayModeRow.isEnabled = !busy
         unrestrictedFileImportSelectionSwitch.isEnabled = !busy
         restoreDefaultsButton.isEnabled = !busy
-        importButton.isEnabled = !busy
-        exportButton.isEnabled = !busy
+        importButton.isEnabled = !busy && dataAvailable
+        exportButton.isEnabled = !busy && dataAvailable
         openTavernDirectoryMtButton.isEnabled = !busy
-        clearDataButton.isEnabled = !busy
+        clearDataButton.isEnabled = !busy && dataAvailable
         clearBrowserDataButton.isEnabled = !busy
         busyLockedControls.forEach { view ->
             view.isEnabled = !busy

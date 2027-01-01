@@ -42,6 +42,17 @@ class HostConsoleSessionStoreTest {
     }
 
     @Test
+    fun `changing data path warns the reused shell until explicit reset`() = runTest {
+        val store = HostConsoleSessionStore(FakeConsoleRuntimeRepository(), FakeHostConsoleSessionFactory(), dispatchers)
+        val first = store.ensureSession()
+        store.markDataLocationChanged()
+        assertSame(first, store.ensureSession())
+        assertTrue(store.state.value.statusMessage.contains("旧数据目录"))
+        store.recreateSession()
+        assertFalse(store.state.value.statusMessage.contains("旧数据目录"))
+    }
+
+    @Test
     fun `ensureSession recreates shell after previous session exits`() = runTest {
         val runtimeRepository = FakeConsoleRuntimeRepository()
         val sessionFactory = FakeHostConsoleSessionFactory()

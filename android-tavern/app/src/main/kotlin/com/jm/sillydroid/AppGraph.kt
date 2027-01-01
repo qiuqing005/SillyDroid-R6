@@ -26,7 +26,6 @@ import com.jm.sillydroid.data.settings.TavernDataArchiveManager
 import com.jm.sillydroid.data.update.AppUpdateRepositoryImpl
 import com.jm.sillydroid.data.update.AppUpdateStateStore
 import com.jm.sillydroid.domain.app.SillyDroidAppGraph
-import com.jm.sillydroid.domain.bootstrap.BootstrapController
 import com.jm.sillydroid.domain.bootstrap.ConsoleRuntimeRepository
 import com.jm.sillydroid.domain.bootstrap.RuntimeMetadataRepository
 import com.jm.sillydroid.domain.bootstrap.RuntimeConfigRepository
@@ -92,7 +91,7 @@ class AppGraph(
         HostRuntimeLogManager(application)
     }
 
-    override val bootstrapController: BootstrapController by lazy {
+    override val bootstrapController: DefaultHostProcessManager by lazy {
         DefaultHostProcessManager(application, dispatchers)
     }
 
@@ -159,7 +158,9 @@ class AppGraph(
     }
 
     override fun tavernDataArchiveManager(): DataArchiveRepository {
-        return TavernDataArchiveManager(application)
+        return TavernDataArchiveManager(application, bootstrapController) {
+            bootstrapController.checkStoppedForMigration(hostConfigStore.servicePort)
+        }
     }
 
     override fun defaultExtensionRepositoryCount(): Int {

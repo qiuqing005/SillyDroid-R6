@@ -20,6 +20,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.android.material.R as MaterialR
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -43,6 +45,7 @@ import com.jm.sillydroid.feature.settings.model.SettingsActivityUiState
 import com.jm.sillydroid.feature.settings.model.SettingsTab
 import com.jm.sillydroid.feature.settings.ui.about.BootstrapSettingsAboutController
 import com.jm.sillydroid.feature.settings.ui.data.BootstrapSettingsDataCoordinator
+import com.jm.sillydroid.feature.settings.ui.data.DataLocationController
 import com.jm.sillydroid.feature.settings.ui.extensions.BootstrapSettingsExtensionsCoordinator
 import com.jm.sillydroid.feature.settings.ui.form.BootstrapSettingsFormController
 import com.jm.sillydroid.feature.settings.ui.guide.SettingsGuideCarouselDialogController
@@ -57,6 +60,7 @@ import com.jm.sillydroid.feature.settings.ui.terminal.HostConsoleSessionStoreReg
 import com.jm.sillydroid.feature.settings.ui.terminal.TerminalExtraKeysStripView
 import com.jm.sillydroid.feature.settings.ui.terminal.TerminalPageController
 import com.jm.sillydroid.feature.settings.ui.terminal.TermuxHostConsoleSessionFactory
+import com.jm.sillydroid.feature.settings.viewmodel.DataLocationViewModel
 import com.jm.sillydroid.feature.settings.viewmodel.SettingsActivityViewModel
 import com.jm.sillydroid.feature.settings.viewmodel.SettingsActivityViewModelFactory
 import com.termux.view.TerminalView
@@ -222,6 +226,11 @@ class BootstrapSettingsActivity : AppCompatActivity() {
             )
         )[SettingsActivityViewModel::class.java]
     }
+    private val locationModel by lazy {
+        ViewModelProvider(this, viewModelFactory {
+            initializer { DataLocationViewModel(archiveManager, appGraph.dispatchers.io) }
+        })[DataLocationViewModel::class.java]
+    }
     private lateinit var screenController: BootstrapSettingsScreenController
     private lateinit var stateController: SettingsActivityStateController
     private lateinit var runtimePatchBottomSheetController: RuntimePatchBottomSheetController
@@ -231,6 +240,7 @@ class BootstrapSettingsActivity : AppCompatActivity() {
     private lateinit var settingsCoordinator: BootstrapSettingsSettingsCoordinator
     private lateinit var quickActionsController: BootstrapSettingsQuickActionsController
     private lateinit var dataCoordinator: BootstrapSettingsDataCoordinator
+    private lateinit var locationController: DataLocationController
     private lateinit var extensionsCoordinator: BootstrapSettingsExtensionsCoordinator
     private lateinit var logsCoordinator: BootstrapSettingsLogsCoordinator
     private lateinit var terminalPageController: TerminalPageController
@@ -285,7 +295,8 @@ class BootstrapSettingsActivity : AppCompatActivity() {
         stateController.initialize()
         aboutController.initialize()
         screenController.initialize()
-        extensionsCoordinator.initialize()
+        locationController.initialize()
+        extensionsCoordinator.initialize(loadInventory = !locationModel.state.value.busy)
         logsCoordinator.initialize()
         terminalPageController.initialize()
         appUpdateCoordinator.initialize()
@@ -323,12 +334,8 @@ class BootstrapSettingsActivity : AppCompatActivity() {
         }
         clearDataButton.setOnClickListener {
             screenController.confirmClearData {
-                dataCoordinator.clearDataAndRestart {
-                    updateResultFlags(
-                        shouldStartBootstrap = true,
-                        shouldForceFreshWebViewLoad = true
-                    )
-                    finish()
+                if (locationModel.state.value.location?.available == true) {
+                    dataCoordinator.clearDataAndRestart(::restartAfterDataChange)
                 }
             }
         }
@@ -365,7 +372,9 @@ class BootstrapSettingsActivity : AppCompatActivity() {
         screenController.setBusy(true)
         settingsCoordinator.loadConfiguration()
 
-        if (intent.getBooleanExtra(openExtensionsTabKey, false) || intent.getBooleanExtra(openDefaultExtensionsInstallerKey, false)) {
+        if (!locationModel.state.value.busy &&
+            (intent.getBooleanExtra(openExtensionsTabKey, false) || intent.getBooleanExtra(openDefaultExtensionsInstallerKey, false))
+        ) {
             tabLayout.post {
                 SettingsTab.EXTENSIONS.tabPosition?.let { position ->
                     tabLayout.getTabAt(position)?.select()
@@ -529,6 +538,11 @@ class BootstrapSettingsActivity : AppCompatActivity() {
             clearBrowserDataButton = clearBrowserDataButton,
             saveStartButton = saveStartButton,
             busyLockedControls = listOf(
+                findViewById(R.id.bootstrapSettingsLocationChoose),
+                findViewById(R.id.bootstrapSettingsLocationAccess),
+                findViewById(R.id.bootstrapSettingsLocationPrivate),
+                findViewById(R.id.bootstrapSettingsLocationRestore),
+                findViewById(R.id.bootstrapSettingsLocationUndo),
                 nodeMemoryLimitRow,
                 nodeNewSpaceLimitRow,
                 extensionsInstallButton,
@@ -670,11 +684,19 @@ class BootstrapSettingsActivity : AppCompatActivity() {
             showMessage = screenController::showMessage,
             updateDirtyState = settingsCoordinator::refreshDirtyState,
             restartBootstrap = processManager::restart,
-            onBootstrapRestartRequired = {
-                updateResultFlags(
-                    shouldStartBootstrap = true,
-                    shouldForceFreshWebViewLoad = true
-                )
+            onBootstrapRestartRequired = ::restartAfterDataChange
+        )
+        locationController = DataLocationController(
+            activity = this,
+            screen = screenController,
+            model = locationModel,
+            browserChangePending = { settingsActivityViewModel.uiState.value.shouldRecreateMainActivity },
+            launchExternal = ::launchWithFloatingBrowserSuppression,
+            externalFinished = ::releaseExternalFlowFloatingBrowserSuppression,
+            restart = { changed ->
+                if (changed) consoleSessionStore.markDataLocationChanged()
+                settingsActivityViewModel.markDataLocationRestart()
+                renderResultFlags(settingsActivityViewModel.uiState.value)
                 finish()
             }
         )
@@ -690,7 +712,7 @@ class BootstrapSettingsActivity : AppCompatActivity() {
             progressIndicator = extensionsProgressIndicator,
             progressLabel = extensionsProgressLabel,
             extensionsRepository = appGraph.extensionsRepository(),
-            setBusy = screenController::setBusy,
+            setBusy = screenController::setExtensionsBusy,
             showError = settingsCoordinator::showValidationMessage,
             showBanner = { message -> screenController.showBanner(message) },
             showMessage = screenController::showMessage,
@@ -740,6 +762,11 @@ class BootstrapSettingsActivity : AppCompatActivity() {
             hostPreferencesRepository = hostConfigStore,
             sessionStore = consoleSessionStore
         )
+    }
+
+    private fun restartAfterDataChange() {
+        updateResultFlags(shouldStartBootstrap = true, shouldForceFreshWebViewLoad = true)
+        finish()
     }
 
     private fun updateResultFlags(

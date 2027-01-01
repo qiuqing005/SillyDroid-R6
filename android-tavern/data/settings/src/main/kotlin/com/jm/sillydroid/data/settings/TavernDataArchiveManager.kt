@@ -2,22 +2,38 @@ package com.jm.sillydroid.data.settings
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import com.jm.sillydroid.core.common.UserDataAccess
+import com.jm.sillydroid.core.common.UserDataStorage
+import com.jm.sillydroid.core.model.bootstrap.BootstrapLifecycle
 import com.jm.sillydroid.core.model.settings.TavernDataArchiveKind
 import com.jm.sillydroid.core.model.settings.TavernDataArchivePreview
 import com.jm.sillydroid.core.model.settings.TavernDataImportResult
+import com.jm.sillydroid.domain.bootstrap.BootstrapController
 import com.jm.sillydroid.domain.settings.DataArchiveRepository
+import com.jm.sillydroid.domain.settings.TavernDataLocation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
+class TavernDataArchiveManager(
+    context: Context,
+    private val bootstrap: BootstrapController,
+    private val checkStopped: () -> Unit
+) : DataArchiveRepository {
     private enum class ArchiveLayout {
         MANAGED_ROOT,
         PUBLIC_EXTENSIONS_DATA_ROOT,
@@ -106,15 +122,103 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
     }
 
     private val appContext = context.applicationContext
+    private val storage = UserDataStorage.from(appContext)
 
-    override fun exportDataArchive(targetUri: Uri, kind: TavernDataArchiveKind) {
+    override fun dataLocation(): TavernDataLocation {
+        val selected = runCatching { storage.selected() }.getOrElse {
+            return TavernDataLocation("数据位置记录无法读取", shared = false, original = false, available = false)
+        }
+        val original = selected.id == null
+        val available = runCatching { storage.activeDirectory() == selected.directory }.getOrDefault(false)
+        val previous = if (original) storage.beforeReset() else null
+        return TavernDataLocation(
+            selected.directory.absolutePath, selected.shared, original, available,
+            previous?.directory?.absolutePath, previous?.shared == true
+        )
+    }
+
+    override fun sharedDestination(uri: Uri): String {
+        require(uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents" &&
+            DocumentsContract.isTreeUri(uri)
+        ) { "请选择系统文件管理器中手机内部共享存储的普通文件夹。" }
+        return storage.sharedDirectory(DocumentsContract.getTreeDocumentId(uri)).absolutePath
+    }
+
+    override suspend fun migrateUserData(destination: String?, onProgress: (String) -> Unit) =
+        changeLocation { stop ->
+            val source = storage.selected()
+            val target = storage.destination(destination)
+            require(target.shared || source.shared) { "当前已使用私有目录。" }
+            if (source.id == null && !source.directory.exists()) source.directory.mkdirs()
+            val migration = UserDataMigration(storage)
+            migration.checkTarget(source, target)
+            migration.checkFileOperations(target)
+            onProgress("正在停止酒馆服务")
+            stop()
+            val job = currentCoroutineContext()
+            migration.copyAndSwitch(source, target, onProgress, job::ensureActive, checkStopped)
+        }
+
+    override suspend fun restoreOriginalData() = changeLocation { stop ->
+        val original = UserDataStorage.Location(storage.original, null, false)
+        storage.verify(original)
+        stop()
+        currentCoroutineContext().ensureActive()
+        storage.activate(original)
+    }
+
+    override suspend fun undoDataReset(expectedPath: String) = changeLocation { stop ->
+        val previous = storage.beforeReset()
+        check(previous != null && previous.directory.absolutePath == expectedPath) { "上一次使用的目录已改变，请重新确认。" }
+        storage.verify(previous)
+        stop()
+        currentCoroutineContext().ensureActive()
+        storage.activate(previous)
+    }
+
+    private suspend fun changeLocation(action: suspend (suspend () -> Unit) -> Unit) = withContext(Dispatchers.IO) {
+        var resumeOnFailure = false
+        try {
+            UserDataAccess.switch {
+                action {
+                    val running = bootstrap.currentSnapshot().lifecycle == BootstrapLifecycle.READY_MONITORING
+                    bootstrap.stopForSettingsAndAwait("停止酒馆超时，未切换数据目录。")
+                    checkStopped()
+                    resumeOnFailure = running
+                }
+            }
+        } catch (error: Exception) {
+            // Success is restarted by the foreground ActivityResult route. Failed copies keep the old selection.
+            if (resumeOnFailure) runCatching { bootstrap.restart() }
+            throw error
+        }
+    }
+
+    override fun exportDataArchive(targetUri: Uri, kind: TavernDataArchiveKind) = UserDataAccess.whileStable {
         val paths = TavernStoragePaths.from(appContext)
+        val active = paths.userDataDir
         paths.ensureWorkingDirectories()
-        val outputStream = appContext.contentResolver.openOutputStream(targetUri)
-            ?: throw SettingsDataException("无法写入导出目标。")
+        val documentId = runCatching { DocumentsContract.getDocumentId(targetUri) }.getOrNull()
+        val primary = targetUri.authority == "com.android.externalstorage.documents" &&
+            documentId?.startsWith("primary:") == true
+        if (targetUri.authority == "${appContext.packageName}.tavern-data.documents" ||
+            (primary && storage.isInSharedData(requireNotNull(documentId), active))
+        ) throw SettingsDataException("请把备份保存到酒馆数据目录之外，避免备份被一并清空。")
 
-        outputStream.use { rawOutput ->
-            writeManagedDataArchive(paths, rawOutput)
+        fun openTarget() = appContext.contentResolver.openOutputStream(targetUri)
+            ?: throw SettingsDataException("无法写入导出目标。")
+        if (primary) {
+            openTarget().use { writeManagedDataArchive(paths, it) }
+        } else {
+            // A third-party provider may map even an opaque URI back into data/. Never stream a ZIP into itself.
+            val temp = File.createTempFile("tavern-export-", ".zip", appContext.cacheDir)
+            try {
+                temp.outputStream().use { writeManagedDataArchive(paths, it) }
+                openTarget().use { output -> temp.inputStream().use { it.copyTo(output) } }
+                Unit
+            } finally {
+                temp.delete()
+            }
         }
     }
 
@@ -133,7 +237,7 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
                     writeTargets = when (importPlan.layout) {
                         ArchiveLayout.MANAGED_ROOT -> listOf(
                             "serverDir/config.yaml",
-                            "serverDataDir/data",
+                            storage.activeDirectory().absolutePath,
                             "serverDataDir/plugins",
                             "serverDataDir/extensions（第三方扩展）",
                             "serverDir/public/scripts/extensions（仅内置扩展覆盖文件，排除 third-party）"
@@ -141,7 +245,7 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
 
                         ArchiveLayout.PUBLIC_EXTENSIONS_DATA_ROOT -> listOf(
                             "serverDir/config.yaml",
-                            "serverDataDir/data",
+                            storage.activeDirectory().absolutePath,
                             "serverDataDir/plugins",
                             "serverDataDir/extensions（第三方扩展）",
                             "serverDir/public/scripts/extensions（仅内置扩展覆盖文件，排除 third-party）"
@@ -156,7 +260,7 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
                     archiveKind = TavernDataArchiveKind.USER_BACKUP,
                     sourceUserId = inferSourceUserId(sourceUri),
                     targetUserId = defaultUserHandle,
-                    writeTargets = listOf("serverDataDir/data/$defaultUserHandle"),
+                    writeTargets = listOf(File(storage.activeDirectory(), defaultUserHandle).absolutePath),
                     contentStats = buildContentStats(importPlan)
                 )
             }
@@ -369,10 +473,11 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
         }
     }
 
-    override fun importDataArchive(sourceUri: Uri): TavernDataImportResult {
+    override fun importDataArchive(sourceUri: Uri): TavernDataImportResult = UserDataAccess.whileStable {
         val paths = TavernStoragePaths.from(appContext)
+        paths.userDataDir
         paths.ensureWorkingDirectories()
-        return withExtractedArchive(sourceUri, "import") { extractRoot ->
+        withExtractedArchive(sourceUri, "import") { extractRoot ->
             val importPlan = resolveImportPlan(extractRoot)
             val importedFileCount = countImportedFiles(importPlan)
             when (importPlan.layout) {
@@ -401,13 +506,19 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
         }
     }
 
-    override fun clearManagedBootstrapState() {
+    override fun clearManagedBootstrapState() = UserDataAccess.whileStable {
         val paths = TavernStoragePaths.from(appContext)
+        val data = paths.userDataDir
         paths.ensureWorkingDirectories()
-        File(paths.serverDataDir, ".sillydroid-maintenance").deleteRecursively()
-        paths.serverDir.deleteRecursively()
+        // Keep the selected root and its identity; never follow the server's plugin symlinks.
+        if (data.exists()) {
+            val children = data.listFiles() ?: throw IOException("无法读取当前数据目录。")
+            children.filterNot { it.name == UserDataStorage.MARKER }.forEach(::deleteTree)
+        }
+        deleteTree(File(paths.serverDataDir, ".sillydroid-maintenance"))
+        deleteTree(paths.serverDir)
         for (directoryName in TavernConfigRepository.managedTopLevelDirectories) {
-            File(paths.serverDataDir, directoryName).deleteRecursively()
+            if (directoryName != "data") deleteTree(paths.managedDirectory(directoryName))
         }
     }
 
@@ -604,64 +715,36 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
     }
 
     private fun replaceManagedData(paths: TavernStoragePaths, importPlan: ArchiveImportPlan) {
-        val targetRoot = paths.serverDataDir
-        val backupRoot = File(paths.dataRoot, "server-import-backup-${System.currentTimeMillis()}")
         val builtinTargetRoot = File(paths.serverDir, "public/scripts/extensions")
         val builtinBackupRoot = File(paths.dataRoot, "server-import-builtin-extensions-backup-${System.currentTimeMillis()}")
 
-        targetRoot.mkdirs()
-        backupRoot.mkdirs()
         backupBuiltinExtensionsOverlay(builtinTargetRoot, builtinBackupRoot)
-
         try {
-            for (directoryName in TavernConfigRepository.managedTopLevelDirectories) {
-                if (directoryName == "config") {
-                    continue
+            val targets = TavernConfigRepository.managedTopLevelDirectories.filterNot { it == "config" }
+                .map(paths::managedDirectory)
+            replaceDirectories(targets) { target, staged ->
+                val imported = importPlan.managedDirectory(target.name)
+                if (target.name == "extensions") {
+                    restoreExtensionsWithLayout(staged, builtinTargetRoot, imported, importPlan.layout)
+                } else if (imported.isDirectory) {
+                    copyDirectoryChildren(imported, staged)
                 }
-                val targetDirectory = File(targetRoot, directoryName)
-                if (targetDirectory.exists()) {
-                    movePath(targetDirectory, File(backupRoot, directoryName))
-                }
-                val importedDirectory = importPlan.managedDirectory(directoryName)
-                if (directoryName == "extensions") {
-                    restoreExtensionsWithLayout(paths, importedDirectory, importPlan.layout)
-                } else if (importedDirectory.exists()) {
-                    movePath(importedDirectory, targetDirectory)
-                } else {
-                    targetDirectory.mkdirs()
+                if (target == paths.userDataDir) {
+                    val identity = File(target, UserDataStorage.MARKER)
+                    if (identity.exists()) identity.copyTo(File(staged, identity.name), overwrite = false)
                 }
             }
         } catch (exception: Exception) {
-            for (directoryName in TavernConfigRepository.managedTopLevelDirectories) {
-                if (directoryName == "config") {
-                    continue
-                }
-                File(targetRoot, directoryName).deleteRecursively()
-            }
-            for (directoryName in TavernConfigRepository.managedTopLevelDirectories) {
-                if (directoryName == "config") {
-                    continue
-                }
-                val backupDirectory = File(backupRoot, directoryName)
-                if (backupDirectory.exists()) {
-                    movePath(backupDirectory, File(targetRoot, directoryName))
-                }
-            }
             restoreBuiltinExtensionsOverlayFromBackup(builtinBackupRoot, builtinTargetRoot)
-            throw exception
-        } finally {
-            backupRoot.deleteRecursively()
             builtinBackupRoot.deleteRecursively()
+            throw exception
         }
+        builtinBackupRoot.deleteRecursively()
     }
 
-    private fun restoreExtensionsWithLayout(paths: TavernStoragePaths, importedDirectory: File, layout: ArchiveLayout) {
-        val thirdPartyTargetRoot = File(paths.serverDataDir, "extensions")
-        val builtinTargetRoot = File(paths.serverDir, "public/scripts/extensions")
-
-        thirdPartyTargetRoot.deleteRecursively()
-        thirdPartyTargetRoot.mkdirs()
-
+    private fun restoreExtensionsWithLayout(
+        thirdPartyTargetRoot: File, builtinTargetRoot: File, importedDirectory: File, layout: ArchiveLayout
+    ) {
         when (layout) {
             ArchiveLayout.MANAGED_ROOT -> restoreManagedRootExtensions(importedDirectory, thirdPartyTargetRoot, builtinTargetRoot)
             ArchiveLayout.PUBLIC_EXTENSIONS_DATA_ROOT -> restorePublicRootExtensions(importedDirectory, thirdPartyTargetRoot, builtinTargetRoot)
@@ -738,17 +821,17 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
         }
 
         targetRoot.mkdirs()
-        for (child in sourceRoot.listFiles().orEmpty()) {
+        for (child in sourceRoot.listFiles() ?: throw IOException("无法读取导入目录。")) {
             if (shouldSkipName(child.name)) {
                 continue
             }
 
             val targetChild = File(targetRoot, child.name)
             if (child.isDirectory) {
-                child.copyRecursively(targetChild, overwrite = true)
+                child.copyRecursively(targetChild, overwrite = false)
             } else {
                 targetChild.parentFile?.mkdirs()
-                child.copyTo(targetChild, overwrite = true)
+                child.copyTo(targetChild, overwrite = false)
             }
         }
     }
@@ -774,61 +857,60 @@ class TavernDataArchiveManager(context: Context) : DataArchiveRepository {
         copyDirectoryChildren(backupRoot, targetRoot)
     }
 
-    private fun movePath(source: File, target: File) {
-        if (!source.exists()) {
-            return
-        }
-
-        target.parentFile?.mkdirs()
-        if (target.exists()) {
-            target.deleteRecursively()
-        }
-        if (source.renameTo(target)) {
-            return
-        }
-
-        val copied = if (source.isDirectory) {
-            source.copyRecursively(target, overwrite = true)
-        } else {
-            source.copyTo(target, overwrite = true)
-            true
-        }
-        if (!copied) {
-            throw IOException("无法移动 ${source.absolutePath} 到 ${target.absolutePath}")
-        }
-
-        val deleted = if (source.isDirectory) {
-            source.deleteRecursively()
-        } else {
-            source.delete()
-        }
-        if (!deleted && source.exists()) {
-            throw IOException("无法删除已迁移的源路径：${source.absolutePath}")
+    private fun replaceUpstreamUserBackup(paths: TavernStoragePaths, extractRoot: File) {
+        replaceDirectories(listOf(File(paths.userDataDir, defaultUserHandle))) { _, staged ->
+            copyDirectoryChildren(extractRoot, staged)
         }
     }
+}
 
-    private fun replaceUpstreamUserBackup(paths: TavernStoragePaths, extractRoot: File) {
-        val targetRoot = File(File(paths.serverDataDir, "data"), defaultUserHandle)
-        val backupRoot = File(paths.dataRoot, "user-import-backup-${System.currentTimeMillis()}")
+internal fun deleteTree(root: File) {
+    if (Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) {
+        (root.listFiles() ?: throw IOException("无法读取目录：$root")).forEach(::deleteTree)
+    }
+    Files.deleteIfExists(root.toPath())
+}
 
-        try {
-            if (targetRoot.exists()) {
-                movePath(targetRoot, backupRoot)
-            }
-            targetRoot.mkdirs()
-            for (entry in extractRoot.listFiles().orEmpty()) {
-                val targetEntry = File(targetRoot, entry.name)
-                movePath(entry, targetEntry)
-            }
-        } catch (exception: Exception) {
-            targetRoot.deleteRecursively()
-            if (backupRoot.exists()) {
-                movePath(backupRoot, targetRoot)
-            }
-            throw exception
-        } finally {
-            backupRoot.deleteRecursively()
+/** Stage beside each target, so rollback never needs a cross-volume move or a second copy. */
+internal fun replaceDirectories(targets: List<File>, populate: (File, File) -> Unit) {
+    class Change(val target: File, val work: File) {
+        val staged = File(work, "new")
+        val backup = File(work, "old")
+        var saved = false
+        var installed = false
+        var keep = false
+    }
+    val changes = mutableListOf<Change>()
+    try {
+        for (target in targets) {
+            val parent = requireNotNull(target.parentFile)
+            parent.mkdirs()
+            val change = Change(target, Files.createTempDirectory(parent.toPath(), ".import-").toFile())
+            changes.add(change)
+            check(change.staged.mkdir()) { "无法创建导入临时目录。" }
+            populate(target, change.staged)
         }
+        for (change in changes) {
+            if (Files.exists(change.target.toPath(), NOFOLLOW_LINKS)) {
+                Files.move(change.target.toPath(), change.backup.toPath())
+                change.saved = true
+            }
+            Files.move(change.staged.toPath(), change.target.toPath())
+            change.installed = true
+        }
+    } catch (failure: Throwable) {
+        for (change in changes.asReversed()) {
+            try {
+                if (change.installed) Files.move(change.target.toPath(), change.staged.toPath())
+                if (change.saved) Files.move(change.backup.toPath(), change.target.toPath())
+            } catch (rollback: Exception) {
+                change.keep = true
+                failure.addSuppressed(rollback)
+            }
+        }
+        throw failure
+    } finally {
+        changes.filterNot { it.keep }.forEach { runCatching { deleteTree(it.work) } }
     }
 }
 
@@ -904,14 +986,17 @@ private fun writeManagedDirectoryEntries(
     directoryName: String,
     zipOutput: ZipOutputStream
 ) {
-    val sourceDirectory = File(paths.serverDataDir, directoryName)
+    val sourceDirectory = paths.managedDirectory(directoryName)
     if (!sourceDirectory.exists()) {
         zipOutput.putNextEntry(ZipEntry("$directoryName/"))
         zipOutput.closeEntry()
         return
     }
 
-    val children = sourceDirectory.walkTopDown().toList().sortedBy { it.absolutePath }
+    val children = sourceDirectory.walkTopDown()
+        .onFail { _, error -> throw error }
+        .filterNot { directoryName == "data" && it == File(sourceDirectory, UserDataStorage.MARKER) }
+        .sortedBy { it.absolutePath }.toList()
     if (children.size == 1) {
         zipOutput.putNextEntry(ZipEntry("$directoryName/"))
         zipOutput.closeEntry()
@@ -922,7 +1007,7 @@ private fun writeManagedDirectoryEntries(
             continue
         }
 
-        val relativePath = file.relativeTo(paths.serverDataDir).invariantSeparatorsPath
+        val relativePath = "$directoryName/${file.relativeTo(sourceDirectory).invariantSeparatorsPath}"
         if (file.isDirectory) {
             if (file.listFiles().isNullOrEmpty()) {
                 zipOutput.putNextEntry(ZipEntry("$relativePath/"))

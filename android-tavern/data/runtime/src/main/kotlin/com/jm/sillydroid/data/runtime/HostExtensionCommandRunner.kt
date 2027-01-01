@@ -1,6 +1,7 @@
 package com.jm.sillydroid.data.runtime
 
 import android.content.Context
+import com.jm.sillydroid.core.common.UserDataAccess
 import com.jm.sillydroid.domain.extensions.ExtensionCommandRequest
 import com.jm.sillydroid.domain.extensions.ExtensionCommandResult
 import com.jm.sillydroid.domain.extensions.ExtensionCommandRunner
@@ -18,7 +19,7 @@ class HostExtensionCommandRunner(
         request: ExtensionCommandRequest,
         onProgressPayload: ((String) -> Unit)?,
         failureMessage: (String) -> String
-    ): ExtensionCommandResult {
+    ): ExtensionCommandResult = UserDataAccess.whileStable {
         val paths = HostPaths.from(appContext)
         val launcher = LinuxRuntimeLauncher(paths)
         // 扩展安装必须和主服务复用同一个 Termux host runtime；
@@ -95,7 +96,7 @@ class HostExtensionCommandRunner(
             commandScript.delete()
         }
 
-        return ExtensionCommandResult(logPath = logPath)
+        ExtensionCommandResult(logPath = logPath)
     }
 
     private fun readProgressPayload(progressFile: File): String? {
@@ -123,16 +124,22 @@ internal fun buildExtensionCommandEnvironment(
         paths = paths,
         path = environment["SILLYDROID_EXTENSION_TARGET_DIR"].orEmpty()
     )
-    environment["SILLYDROID_EXTENSION_TEMP_DIR"] = resolveTermuxHostExtensionPath(
-        paths = paths,
-        path = environment["SILLYDROID_EXTENSION_TEMP_DIR"].orEmpty()
-    )
+    val temp = environment["SILLYDROID_EXTENSION_TEMP_DIR"].orEmpty()
+    // The installer renames the clone into place; staging must be on the same volume.
+    val userTarget = requestEnvironment["SILLYDROID_EXTENSION_TARGET_DIR"].orEmpty().startsWith("$extensionGuestDataRoot/data/")
+    environment["SILLYDROID_EXTENSION_TEMP_DIR"] =
+        if (userTarget && temp.isNotEmpty() && paths.userDataDir != File(paths.serverDataDir, "data")) {
+            File(paths.userDataDir.parentFile, ".extension-${java.util.UUID.randomUUID()}").absolutePath
+        } else resolveTermuxHostExtensionPath(paths, temp)
 
     return environment
 }
 
 internal fun resolveTermuxHostExtensionPath(paths: HostPaths, path: String): String {
     return when {
+        path == "$extensionGuestDataRoot/data" -> paths.userDataDir.absolutePath
+        path.startsWith("$extensionGuestDataRoot/data/") ->
+            File(paths.userDataDir, path.removePrefix("$extensionGuestDataRoot/data/")).absolutePath
         path == extensionGuestDataRoot -> paths.serverDataDir.absolutePath
         path.startsWith("$extensionGuestDataRoot/") -> File(
             paths.serverDataDir,

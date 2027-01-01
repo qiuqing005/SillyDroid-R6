@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.jm.sillydroid.core.model.settings.BrowserEngine
 import com.jm.sillydroid.core.model.settings.BrowserDataClearOptions
+import com.jm.sillydroid.core.model.settings.BrowserDataClearTarget
 import com.jm.sillydroid.core.model.settings.HostDisplayMode
 import com.jm.sillydroid.core.model.settings.NodeHeapLimitOptions
 import com.jm.sillydroid.core.model.settings.NodeNewSpaceLimitOptions
@@ -252,6 +253,15 @@ class SettingsActivityViewModel(
             hostPreferencesRepository.unrestrictedFileImportSelectionEnabled = enabled
         }
         _uiState.update { current -> current.copy(unrestrictedFileImportSelectionEnabled = enabled) }
+    }
+
+    fun markDataLocationRestart() {
+        // 两种内核都把强制刷新时的零掩码解释为全部清除。切换存档不应删除站点数据和登录凭据。
+        markResultFlags(
+            shouldStartBootstrap = true,
+            shouldForceFreshWebViewLoad = true,
+            browserDataClearMask = BrowserDataClearTarget.RESOURCE_CACHE.mask
+        )
     }
 
     fun markResultFlags(

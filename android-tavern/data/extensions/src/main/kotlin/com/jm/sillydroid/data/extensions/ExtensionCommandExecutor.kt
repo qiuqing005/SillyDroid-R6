@@ -353,6 +353,7 @@ class ExtensionCommandExecutor(
 
             const parentDir = path.dirname(targetDir);
             const backupDir = targetDir + '.sillydroid-backup-' + Date.now();
+            let installed = false;
             fs.mkdirSync(parentDir, { recursive: true });
 
             try {
@@ -401,6 +402,7 @@ class ExtensionCommandExecutor(
 
                 writeProgress({ step: 'updating', indeterminate: true });
                 fs.renameSync(tempDir, targetDir);
+                installed = true;
                 if (runNpmInstall && fs.existsSync(path.join(targetDir, 'package.json'))) {
                     writeProgress({ step: 'npm', indeterminate: true, message: '安装后端插件依赖：' + path.basename(targetDir) });
                     await runNpmInstallInDirectory(targetDir, path.basename(targetDir));
@@ -411,7 +413,7 @@ class ExtensionCommandExecutor(
                     fs.rmSync(backupDir, { recursive: true, force: true });
                 }
             } catch (error) {
-                if (fs.existsSync(targetDir)) {
+                if (installed && fs.existsSync(targetDir)) {
                     fs.rmSync(targetDir, { recursive: true, force: true });
                 }
 

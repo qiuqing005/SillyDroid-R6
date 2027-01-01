@@ -45,6 +45,10 @@ import com.jm.sillydroid.core.common.DispatcherProvider
 import com.jm.sillydroid.feature.settings.ui.createSettingsEditText
 import com.jm.sillydroid.feature.settings.ui.createSettingsDenseIconButton
 import com.jm.sillydroid.feature.settings.ui.createSettingsTextInputLayout
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.google.android.material.R as MaterialR
@@ -149,7 +153,7 @@ class BootstrapSettingsExtensionsCoordinator(
     private var selectedPage = ManagementPage.EXTENSIONS
     private var busy = false
 
-    fun initialize() {
+    fun initialize(loadInventory: Boolean = true) {
         setupManagementPageTabs()
         installButton.setOnClickListener {
             when (selectedPage) {
@@ -165,7 +169,7 @@ class BootstrapSettingsExtensionsCoordinator(
         }
         renderExtensions()
         progressController.refresh()
-        reloadExtensions()
+        if (loadInventory) reloadExtensions()
         activity.lifecycle.addObserver(this)
     }
 
@@ -2655,7 +2659,12 @@ class BootstrapSettingsExtensionsCoordinator(
         return extensionsRepository.repositoryDisplayLabel(repositoryUrl, normalizedRepository)
     }
 
-    private fun setBusyState(value: Boolean) {
+    private suspend fun setBusyState(value: Boolean) {
+        if (value) {
+            // 主界面的默认扩展安装器也复用此类；旋转取消 Activity 后，IO 仍可能尚未退出。
+            val job = currentCoroutineContext().job
+            if (activeJobs.add(job)) job.invokeOnCompletion { activeJobs.remove(job) }
+        }
         busy = value
         setBusy(value)
         renderExtensions()
@@ -2677,8 +2686,10 @@ class BootstrapSettingsExtensionsCoordinator(
         return (value * activity.resources.displayMetrics.density).toInt()
     }
 
-    private companion object {
-        const val ANDROID_HOST_EXTENSION_FOLDER = "sillydroid-android-host"
+    companion object {
+        private const val ANDROID_HOST_EXTENSION_FOLDER = "sillydroid-android-host"
+        private val activeJobs = ConcurrentHashMap.newKeySet<Job>()
+        internal fun hasActiveOperations(): Boolean = activeJobs.isNotEmpty()
     }
 }
 

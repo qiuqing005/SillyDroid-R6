@@ -1,6 +1,7 @@
 package com.jm.sillydroid.data.runtime
 import android.content.Context
 import androidx.core.content.ContextCompat
+import com.jm.sillydroid.core.common.UserDataAccess
 import com.jm.sillydroid.core.model.bootstrap.BootstrapEvent
 import com.jm.sillydroid.core.model.bootstrap.BootstrapFailureSnapshot
 import com.jm.sillydroid.core.model.bootstrap.BootstrapLifecycle
@@ -13,6 +14,7 @@ import com.jm.sillydroid.core.common.DispatcherProvider
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -53,6 +55,7 @@ class DefaultHostProcessManager(
     }
 
     override fun start(retry: Boolean) {
+        if (UserDataAccess.switching) return
         try {
             serviceStarter.startForegroundService(appContext, retry)
         } catch (error: RuntimeException) {
@@ -67,8 +70,23 @@ class DefaultHostProcessManager(
         appContext.startService(StartupCoordinatorService.createStopForSettingsIntent(appContext))
     }
 
+    fun checkStoppedForMigration(port: Int) {
+        check(currentSnapshot().lifecycle in stoppedLifecycles &&
+            ServerPortOccupancyInspector().inspect(port) is ServerPortOccupancy.Free &&
+            listOwnedProcesses().none { it.isBootstrapServerProcess() }
+        ) { "未确认酒馆已完全停止，请关闭运行中的酒馆后重试。" }
+    }
+
     override suspend fun stopForSettingsAndAwait(timeoutMessage: String) {
         val timeoutMillis = 15_000L
+        if (UserDataAccess.switching) {
+            // CONFIGURING can mean startup stopped before it discovered a surviving Node process.
+            // Wait for this stop request, never for an old snapshot that happens to look stopped.
+            withTimeoutOrNull(timeoutMillis) {
+                awaitStorageStop(events) { withContext(dispatchers.mainImmediate) { stopForSettings() } }
+            } ?: throw BootstrapException(BootstrapError.RuntimeStopTimeout(timeoutMessage))
+            return
+        }
         if (currentSnapshot().lifecycle !in stoppedLifecycles) {
             withContext(dispatchers.mainImmediate) {
                 stopForSettings()
@@ -134,6 +152,12 @@ class DefaultHostProcessManager(
                 details = details
             )
         )
+    }
+}
+
+internal suspend fun awaitStorageStop(events: SharedFlow<BootstrapEvent>, requestStop: suspend () -> Unit) {
+    events.onSubscription { requestStop() }.first {
+        it is BootstrapEvent.SessionFinished && it.lifecycle == BootstrapLifecycle.CONFIGURING
     }
 }
 

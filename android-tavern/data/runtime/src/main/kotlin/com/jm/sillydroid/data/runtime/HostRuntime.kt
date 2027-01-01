@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
+import com.jm.sillydroid.core.common.UserDataAccess
+import com.jm.sillydroid.core.common.UserDataStorage
 import com.jm.sillydroid.core.model.bootstrap.BootstrapStepDetection
 import com.jm.sillydroid.core.model.settings.TavernServerLaunchMode
 import com.jm.sillydroid.domain.bootstrap.RuntimePatchSettingOverrides
@@ -186,8 +188,11 @@ data class HostPaths(
     val hostTermuxBashBinary: File,
     val dataRoot: File,
     val serverDataDir: File,
-    val logsDir: File
+    val logsDir: File,
+    val userStorage: UserDataStorage? = null
 ) {
+    val userDataDir: File by lazy { userStorage?.activeDirectory() ?: File(serverDataDir, "data") }
+
     companion object {
         fun from(context: Context): HostPaths {
             val bootstrapRoot = File(context.filesDir, "android-tavern/bootstrap")
@@ -225,7 +230,8 @@ data class HostPaths(
                 hostTermuxBashBinary = File(selectedHostLibDir, "libtermux-bash.so"),
                 dataRoot = dataRoot,
                 serverDataDir = File(dataRoot, "server"),
-                logsDir = resolveHostLogsDir(context)
+                logsDir = resolveHostLogsDir(context),
+                userStorage = UserDataStorage.from(context)
             )
         }
     }
@@ -1781,9 +1787,13 @@ class ServerController(
     private val logFileName: String,
     private val launchId: String? = null
 ) {
-    fun start(): ManagedProcess {
+    fun start(): ManagedProcess = UserDataAccess.whileStable {
+        check(paths.userStorage?.activeDirectory()?.let { it == paths.userDataDir } != false) {
+            "数据位置已改变，请重新启动酒馆。"
+        }
         val environment = mutableMapOf(
             "APP_DATA_ROOT" to paths.serverDataDir.absolutePath,
+            "SILLYDROID_USER_DATA" to paths.userDataDir.absolutePath,
             "TAVERN_PORT" to servicePort.toString(),
             // 0 表示自动；入口脚本仅在正数时才追加 --max-old-space-size。
             "TAVERN_NODE_MAX_OLD_SPACE_MB" to nodeMaxOldSpaceMb.toString(),
@@ -1817,7 +1827,7 @@ class ServerController(
             environment = environment,
             logFileName = logFileName
         )
-        return launcher.start(request)
+        launcher.start(request)
     }
 }
 

@@ -85,7 +85,21 @@ interface HostPreferencesRepository {
     var pendingRendererGoneAutoUploadNotes: String?
 }
 
+data class TavernDataLocation(
+    val path: String,
+    val shared: Boolean,
+    val original: Boolean,
+    val available: Boolean,
+    val previousPath: String? = null,
+    val previousShared: Boolean = false
+)
+
 interface DataArchiveRepository {
+    fun dataLocation(): TavernDataLocation
+    fun sharedDestination(uri: Uri): String
+    suspend fun migrateUserData(destination: String?, onProgress: (String) -> Unit)
+    suspend fun restoreOriginalData()
+    suspend fun undoDataReset(expectedPath: String)
     fun inspectDataArchive(sourceUri: Uri): TavernDataArchivePreview
     fun importDataArchive(sourceUri: Uri): TavernDataImportResult
     fun exportDataArchive(targetUri: Uri, kind: TavernDataArchiveKind = TavernDataArchiveKind.HOST_FULL_SNAPSHOT)

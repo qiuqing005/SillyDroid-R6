@@ -1,5 +1,6 @@
 package com.jm.sillydroid.data.runtime
 
+import com.jm.sillydroid.core.common.UserDataStorage
 import com.jm.sillydroid.core.model.settings.TavernServerLaunchMode
 import java.io.File
 import java.io.InputStream
@@ -35,6 +36,7 @@ class ServerControllerRuntimePatchTest {
             ).start()
 
             val environment = launcher.requests.single().environment
+            assertEquals(File(paths.serverDataDir, "data").absolutePath, environment["SILLYDROID_USER_DATA"])
             assertEquals("ab".repeat(32), environment["SILLYDROID_LAUNCH_ID"])
             assertEquals("3072", environment["TAVERN_NODE_MAX_OLD_SPACE_MB"])
             assertEquals("64", environment["TAVERN_NODE_MAX_SEMI_SPACE_MB"])
@@ -44,6 +46,46 @@ class ServerControllerRuntimePatchTest {
             assertFalse(environment.containsKey("SILLYDROID_TAVERN_PATCH_SETTINGS"))
         } finally {
             rootDirectory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `selected user root reaches server and user extension installer while plugins stay private`() {
+        val root = createServerControllerTempDirectory("shared-server")
+        try {
+            val defaults = createServerControllerHostPaths(root)
+            val storage = UserDataStorage(defaults.dataRoot, File(root, "primary"))
+            val selected = storage.destination(storage.sharedDirectory("primary:手机 共享").path)
+            selected.directory.mkdirs()
+            File(selected.directory, UserDataStorage.MARKER).writeText(selected.id!!)
+            storage.activate(selected)
+            val paths = defaults.copy(userStorage = storage)
+            val launcher = RuntimePatchRecordingLinuxRuntimeLauncher(paths)
+            val controller = ServerController(
+                launcher, paths, 8000, 0, 0, TavernServerLaunchMode.AUTO, false, emptySet(), emptyMap(), "server.log"
+            )
+            controller.start()
+            val environment = launcher.requests.single().environment
+            assertEquals(paths.serverDataDir.absolutePath, environment["APP_DATA_ROOT"])
+            assertEquals(selected.directory.absolutePath, environment["SILLYDROID_USER_DATA"])
+            val installer = buildExtensionCommandEnvironment(
+                paths,
+                mapOf(
+                    "SILLYDROID_EXTENSION_TARGET_DIR" to "/tavern/data/data/default-user/extensions/Custom",
+                    "SILLYDROID_EXTENSION_TEMP_DIR" to "/tavern/data/.sillydroid-maintenance/Custom"
+                ),
+                File(root, "install.mjs"), File(root, "progress")
+            )
+            assertEquals(File(selected.directory, "default-user/extensions/Custom").path, installer["SILLYDROID_EXTENSION_TARGET_DIR"])
+            assertEquals(selected.directory.parentFile, File(installer.getValue("SILLYDROID_EXTENSION_TEMP_DIR")).parentFile)
+            assertEquals(File(paths.serverDataDir, "plugins/Foo").path,
+                resolveTermuxHostExtensionPath(paths, "/tavern/data/plugins/Foo"))
+            storage.original.mkdirs()
+            storage.activate(UserDataStorage.Location(storage.original, null, false))
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) { controller.start() }
+            assertEquals(1, launcher.requests.size)
+        } finally {
+            root.deleteRecursively()
         }
     }
 

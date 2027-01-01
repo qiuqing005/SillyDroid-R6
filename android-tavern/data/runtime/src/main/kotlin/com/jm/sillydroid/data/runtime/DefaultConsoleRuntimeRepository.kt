@@ -46,6 +46,7 @@ internal fun buildConsoleShellLaunchSpec(
     val scriptFile = File(paths.scriptsDir, "start-console-shell.sh")
     val environment = buildHostRuntimeEnvironment(paths).toMutableMap().apply {
         put("APP_DATA_ROOT", paths.serverDataDir.absolutePath)
+        put("SILLYDROID_USER_DATA", paths.userDataDir.absolutePath)
         put("SILLYDROID_GUEST_SHELL_PATH", guestShellPath)
         put("TERM", "xterm-256color")
         put("COLORTERM", "truecolor")

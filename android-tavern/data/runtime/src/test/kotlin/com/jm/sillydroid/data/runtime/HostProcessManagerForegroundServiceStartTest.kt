@@ -3,12 +3,18 @@ package com.jm.sillydroid.data.runtime
 import android.content.Context
 import android.content.ContextWrapper
 import com.jm.sillydroid.core.common.DispatcherProvider
+import com.jm.sillydroid.core.model.bootstrap.BootstrapEvent
 import com.jm.sillydroid.core.model.bootstrap.BootstrapLifecycle
 import com.jm.sillydroid.core.model.bootstrap.BootstrapStepId
 import com.jm.sillydroid.core.model.bootstrap.BootstrapStepResult
 import com.jm.sillydroid.core.model.bootstrap.BootstrapStepStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,6 +28,19 @@ class HostProcessManagerForegroundServiceStartTest {
     @Before
     fun resetRuntimeStore() {
         BootstrapSessionRuntimeStore.reset()
+    }
+
+    @Test
+    fun `migration stop waits for a fresh configuration event even after a previous pause`() = runBlocking {
+        val events = MutableSharedFlow<BootstrapEvent>(extraBufferCapacity = 8)
+        val stopped = BootstrapEvent.SessionFinished("test", 1, 1, BootstrapLifecycle.CONFIGURING)
+        events.tryEmit(stopped)
+        assertNull(withTimeoutOrNull(100) {
+            awaitStorageStop(events) { events.tryEmit(stopped.copy(lifecycle = BootstrapLifecycle.FAILED_ERROR)) }
+        })
+        withTimeout(1000) {
+            awaitStorageStop(events) { assertTrue(events.tryEmit(stopped)) }
+        }
     }
 
     @Test

@@ -3,11 +3,15 @@ package com.jm.sillydroid
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
+import com.jm.sillydroid.core.common.UserDataAccess
+import com.jm.sillydroid.core.common.UserDataStorage
 import com.jm.sillydroid.data.runtime.HostPaths
 import java.io.File
 import java.io.FileNotFoundException
@@ -51,7 +55,11 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         }
 
         val rootDirectory = tavernRootDirectory()
-        val visibleRootDirectory = if (parentDocumentId.isServerDocumentId()) tavernServerDirectory() else rootDirectory
+        val visibleRootDirectory = when {
+            parentDocumentId.isDataDocumentId() -> dataDirectory()
+            parentDocumentId.isServerDocumentId() -> tavernServerDirectory()
+            else -> rootDirectory
+        }
         return MatrixCursor(resolveDocumentProjection(projection)).apply {
             if (parentDocumentId == rootDocumentId) {
                 val rootConfigFile = tavernRootConfigFile()
@@ -72,12 +80,15 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
                         displayName = contextOrThrow().getString(R.string.tavern_data_documents_server_root_title)
                     )
                 )
+                runCatching { dataDirectory() }.getOrNull()?.takeIf { it.isDirectory }?.let {
+                    includeDocument(documentFor(dataDocumentId, it))
+                }
             }
             parent.listFiles()
                 .orEmpty()
                 .filter { child -> isVisibleDocument(parentDocumentId, visibleRootDirectory, child) }
                 .sortedWith(compareBy<File> { !it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-                .forEach { child -> includeDocument(documentFor(documentIdFor(child), child)) }
+                .forEach { child -> includeDocument(documentFor("$parentDocumentId/${child.name}", child)) }
         }
     }
 
@@ -86,14 +97,20 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         mode: String,
         signal: CancellationSignal?
     ): ParcelFileDescriptor {
-        val file = resolveDocumentFile(documentId)
-        if (file.isDirectory) {
-            throw FileNotFoundException("Cannot open a directory as a file: $documentId")
+        val flags = ParcelFileDescriptor.parseMode(mode)
+        val lease = if (flags == ParcelFileDescriptor.MODE_READ_ONLY) null else UserDataAccess.acquire()
+        try {
+            val file = resolveDocumentFile(documentId)
+            if (file.isDirectory) throw FileNotFoundException("Cannot open a directory as a file: $documentId")
+            if (lease == null) return ParcelFileDescriptor.open(file, flags)
+            return ParcelFileDescriptor.open(file, flags, Handler(Looper.getMainLooper())) { lease.close() }
+        } catch (failure: Throwable) {
+            lease?.close()
+            throw failure
         }
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
     }
 
-    override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+    override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String = UserDataAccess.whileStable {
         val parent = resolveDocumentFile(parentDocumentId)
         if (!parent.isDirectory) {
             throw FileNotFoundException("Parent is not a directory: $parentDocumentId")
@@ -111,26 +128,26 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
             }
         }
 
-        return documentIdFor(target)
+        "$parentDocumentId/${target.name}"
     }
 
-    override fun deleteDocument(documentId: String) {
+    override fun deleteDocument(documentId: String) = UserDataAccess.whileStable {
         val file = resolveDocumentFile(documentId)
         if (isProtectedDocument(documentId, file)) {
             throw FileNotFoundException("Root document cannot be deleted.")
         }
 
-        val deleted = if (Files.isSymbolicLink(file.toPath())) {
-            file.delete()
-        } else {
-            file.deleteRecursively()
-        }
-        if (!deleted && file.exists()) {
-            throw FileNotFoundException("Failed to delete document: $documentId")
-        }
+        deleteDocumentTree(file)
     }
 
-    override fun renameDocument(documentId: String, displayName: String): String {
+    private fun deleteDocumentTree(file: File) {
+        if (!Files.isSymbolicLink(file.toPath()) && file.isDirectory) {
+            (file.listFiles() ?: throw FileNotFoundException("Cannot read $file")).forEach(::deleteDocumentTree)
+        }
+        Files.delete(file.toPath())
+    }
+
+    override fun renameDocument(documentId: String, displayName: String): String = UserDataAccess.whileStable {
         val file = resolveDocumentFile(documentId)
         if (isProtectedDocument(documentId, file)) {
             throw FileNotFoundException("Root document cannot be renamed.")
@@ -141,7 +158,7 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         if (!file.renameTo(target)) {
             throw FileNotFoundException("Failed to rename document: $documentId")
         }
-        return documentIdFor(target)
+        "${documentId.substringBeforeLast('/')}/${target.name}"
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
@@ -154,12 +171,9 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         return runCatching {
             val parent = resolveDocumentFile(parentDocumentId).absoluteFile
             val child = resolveDocumentFile(documentId).absoluteFile
-            isInsidePath(parent, child) && parent != child
+            (parentDocumentId == rootDocumentId && documentId.isDataDocumentId()) ||
+                (isInsidePath(parent, child) && parent != child)
         }.getOrDefault(false)
-    }
-
-    private fun MatrixCursor.includeDocument(file: File) {
-        includeDocument(documentFor(documentIdFor(file), file))
     }
 
     private fun MatrixCursor.includeDocument(document: TavernDocument) {
@@ -169,7 +183,7 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         val isServerRoot = document.documentId == serverRootDocumentId
         val isDirectory = file.isDirectory
         val flags = when {
-            isRoot -> Document.FLAG_DIR_SUPPORTS_CREATE
+            isRoot || document.documentId == dataDocumentId -> Document.FLAG_DIR_SUPPORTS_CREATE
             isRootConfig -> Document.FLAG_SUPPORTS_WRITE
             isServerRoot -> 0
             isDirectory -> Document.FLAG_DIR_SUPPORTS_CREATE or
@@ -206,11 +220,28 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         return HostPaths.from(contextOrThrow())
     }
 
+    private fun dataDirectory(): File = try {
+        hostPaths().userDataDir
+    } catch (error: Exception) {
+        throw FileNotFoundException("Selected data directory unavailable").apply { initCause(error) }
+    }
+
     private fun contextOrThrow() = requireNotNull(context) {
         "TavernDataDocumentsProvider is not attached to a context."
     }
 
     private fun resolveDocumentFile(documentId: String): File {
+        if (documentId.split('/').any { it.isEmpty() || it == "." || it == ".." }) {
+            throw FileNotFoundException("Invalid document id: $documentId")
+        }
+        if (documentId.isDataDocumentId()) {
+            val root = dataDirectory()
+            val file = if (documentId == dataDocumentId) root else File(root, documentId.removePrefix("$dataDocumentId/"))
+            if (!isVisibleDocument(documentId, root, file) || !file.exists()) {
+                throw FileNotFoundException("Invalid data document: $documentId")
+            }
+            return file
+        }
         val rootDirectory = tavernRootDirectory().apply { mkdirs() }.absoluteFile
         val file = resolveDocumentFileUnchecked(documentId, rootDirectory)
         val rootConfigFile = tavernRootConfigFile().absoluteFile
@@ -259,22 +290,6 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         }
     }
 
-    private fun documentIdFor(file: File): String {
-        val rootDirectory = tavernRootDirectory().absoluteFile
-        val absoluteFile = file.absoluteFile
-        return if (absoluteFile == rootDirectory) {
-            rootDocumentId
-        } else if (absoluteFile == tavernRootConfigFile().absoluteFile) {
-            rootConfigDocumentId
-        } else if (absoluteFile == tavernServerDirectory().absoluteFile) {
-            serverRootDocumentId
-        } else if (isInsidePath(tavernServerDirectory().absoluteFile, absoluteFile)) {
-            "$serverRootDocumentId/${absoluteFile.relativeTo(tavernServerDirectory().absoluteFile).invariantSeparatorsPath}"
-        } else {
-            "$rootDocumentId/${absoluteFile.relativeTo(rootDirectory).invariantSeparatorsPath}"
-        }
-    }
-
     private fun documentFor(documentId: String, file: File): TavernDocument {
         return TavernDocument(
             file = file,
@@ -293,6 +308,7 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         val rootConfigFile = tavernRootConfigFile().absoluteFile
         return file.absoluteFile == tavernRootDirectory().absoluteFile ||
             file.absoluteFile == rootConfigFile ||
+            documentId == dataDocumentId ||
             documentId == serverRootDocumentId ||
             documentId == rootConfigDocumentId
     }
@@ -303,6 +319,11 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         }
 
         val canonicalFile = file.canonicalFile
+        if (documentId.isDataDocumentId()) {
+            val relative = file.relativeTo(rootDirectory)
+            return !relative.path.substringBefore('/').equals(UserDataStorage.MARKER, ignoreCase = true) &&
+                canonicalFile == File(rootDirectory.canonicalFile, relative.path)
+        }
         if (!isInsideAccessibleRoot(canonicalFile)) {
             return false
         }
@@ -313,14 +334,15 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         val relativePath = file.absoluteFile.relativeTo(rootDirectory.absoluteFile).invariantSeparatorsPath
         val topLevelName = relativePath.substringBefore('/')
         return documentId.isServerDocumentId() ||
-            (topLevelName != ".sillydroid-maintenance" && topLevelName != legacyConfigDirectoryName)
+            (topLevelName != "data" && topLevelName != ".sillydroid-maintenance" && topLevelName != legacyConfigDirectoryName)
     }
 
     private fun isInsideAccessibleRoot(file: File): Boolean {
         val paths = hostPaths()
         val canonicalFile = file.canonicalFile
-        return isInside(paths.serverDataDir.canonicalFile, canonicalFile) ||
-            isInside(paths.serverDir.canonicalFile, canonicalFile)
+        return !isInside(File(paths.serverDataDir, "data"), canonicalFile) &&
+            (isInside(paths.serverDataDir.canonicalFile, canonicalFile) ||
+                isInside(paths.serverDir.canonicalFile, canonicalFile))
     }
 
     private fun tavernServerDirectory(): File {
@@ -376,7 +398,8 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
 
     private fun isReservedRootDisplayName(parent: File, displayName: String): Boolean {
         // 根层 config.yaml 是真实配置的快捷入口，不能被当成普通数据文件创建出来。
-        return parent.absoluteFile == tavernRootDirectory().absoluteFile && displayName == rootConfigFileName
+        return parent.absoluteFile == tavernRootDirectory().absoluteFile &&
+            (displayName == rootConfigFileName || displayName == "data")
     }
 
     private fun mimeTypeFor(file: File): String {
@@ -404,6 +427,7 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
     private companion object {
         private const val rootId = "sillydroid-tavern-data"
         private const val rootDocumentId = "root"
+        private const val dataDocumentId = "root/data"
         private const val rootConfigDocumentId = "root-config"
         private const val rootConfigFileName = "config.yaml"
         private const val legacyConfigDirectoryName = "config"
@@ -432,6 +456,8 @@ class TavernDataDocumentsProvider : DocumentsProvider() {
         private fun String.isServerDocumentId(): Boolean {
             return this == serverRootDocumentId || startsWith("$serverRootDocumentId/")
         }
+
+        private fun String.isDataDocumentId(): Boolean = this == dataDocumentId || startsWith("$dataDocumentId/")
     }
 
     private data class TavernDocument(

@@ -1,5 +1,6 @@
 package com.jm.sillydroid.data.extensions
 
+import com.jm.sillydroid.core.common.UserDataAccess
 import com.jm.sillydroid.core.model.extensions.BrokenExtensionDirectory
 import com.jm.sillydroid.core.model.extensions.BundledExtension
 import com.jm.sillydroid.core.model.extensions.BundledExtensionInstallResult
@@ -33,7 +34,8 @@ class ExtensionsLocalDataSource(
     }
 
     fun defaultRepositories(): List<DefaultExtensionRepository> {
-        val configFile = directoriesProvider.directories().defaultExtensionsConfigFile
+        val configFile = runCatching { directoriesProvider.directories().defaultExtensionsConfigFile }
+            .getOrElse { return emptyList() }
         if (!configFile.isFile) {
             return emptyList()
         }
@@ -74,14 +76,14 @@ class ExtensionsLocalDataSource(
             extensionRoot(directories, ExtensionKind.USER).resolve(folderName).exists()
     }
 
-    fun deleteExtension(extension: ManagedExtension) {
+    fun deleteExtension(extension: ManagedExtension) = UserDataAccess.whileStable {
         val targetDir = extensionRoot(directoriesProvider.directories(), extension.kind).resolve(extension.folderName)
         if (!targetDir.deleteRecursively() && targetDir.exists()) {
             throw IllegalStateException("删除扩展失败：${extension.folderName}")
         }
     }
 
-    fun deleteExtensions(extensions: List<ManagedExtension>): Pair<List<String>, List<String>> {
+    fun deleteExtensions(extensions: List<ManagedExtension>): Pair<List<String>, List<String>> = UserDataAccess.whileStable {
         val removed = mutableListOf<String>()
         val failed = mutableListOf<String>()
         val directories = directoriesProvider.directories()
@@ -93,17 +95,17 @@ class ExtensionsLocalDataSource(
                 failed += extension.displayName
             }
         }
-        return removed to failed
+        removed to failed
     }
 
-    fun deletePlugin(plugin: ManagedPlugin) {
+    fun deletePlugin(plugin: ManagedPlugin) = UserDataAccess.whileStable {
         val targetDir = directoriesProvider.directories().serverPluginsDir.resolve(plugin.folderName)
         if (!targetDir.deleteRecursively() && targetDir.exists()) {
             throw IllegalStateException("删除后端插件失败：${plugin.folderName}")
         }
     }
 
-    fun installBundledExtension(extension: BundledExtension) {
+    fun installBundledExtension(extension: BundledExtension) = UserDataAccess.whileStable {
         val directories = directoriesProvider.directories()
         val extensionsRoot = extensionRoot(directories, ExtensionKind.GLOBAL)
         val sourceDirectory = bundledSourceDirectory(directories, extension)
@@ -120,7 +122,7 @@ class ExtensionsLocalDataSource(
     fun reinstallBundledExtension(
         extension: ManagedExtension,
         bundledSource: BundledExtension
-    ): BundledExtensionInstallResult {
+    ): BundledExtensionInstallResult = UserDataAccess.whileStable {
         val directories = directoriesProvider.directories()
         val extensionsRoot = extensionRoot(directories, extension.kind)
         val sourceDirectory = bundledSourceDirectory(directories, bundledSource)
@@ -138,7 +140,7 @@ class ExtensionsLocalDataSource(
         if (!sourceDirectory.copyRecursively(targetDirectory, overwrite = true)) {
             throw IllegalStateException("重装内置扩展失败：${bundledSource.folderName}")
         }
-        return BundledExtensionInstallResult(
+        BundledExtensionInstallResult(
             migratedFromFolderName = extension.folderName.takeIf { it != bundledSource.folderName }
         )
     }
@@ -165,7 +167,7 @@ class ExtensionsLocalDataSource(
             .sortedBy { directory -> directory.folderName.lowercase() }
     }
 
-    fun cleanupBrokenExtensions(directories: List<BrokenExtensionDirectory>): Pair<List<String>, List<String>> {
+    fun cleanupBrokenExtensions(directories: List<BrokenExtensionDirectory>): Pair<List<String>, List<String>> = UserDataAccess.whileStable {
         val roots = directoriesProvider.directories()
         val removed = mutableListOf<String>()
         val failed = mutableListOf<String>()
@@ -177,7 +179,7 @@ class ExtensionsLocalDataSource(
                 failed += directory.folderName
             }
         }
-        return removed to failed
+        removed to failed
     }
 
     private fun loadInstalledExtensions(directories: ExtensionDirectories): List<ManagedExtension> {

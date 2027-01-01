@@ -98,7 +98,7 @@ class StartupCoordinatorService : Service() {
                     @Suppress("DEPRECATION")
                     stopForeground(true)
                 }
-                stopSelf()
+                stopSelf(startId)
             }
             return START_NOT_STICKY
         }

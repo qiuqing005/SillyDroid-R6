@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="@dimen/sillydroid_space_md"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/bootstrapSettingsLocationTitle"
+        style="@style/TextAppearance.SillyDroid.SettingsCardTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/bootstrap_settings_location_title"
+        android:textColor="?attr/colorOnSurface"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/bootstrapSettingsLocationPath"
+        style="@style/TextAppearance.SillyDroid.SettingsBody"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/sillydroid_space_xs"
+        android:background="@drawable/bg_bootstrap_settings_nested_surface_rounded"
+        android:fontFamily="monospace"
+        android:lineSpacingExtra="1dp"
+        android:paddingHorizontal="@dimen/sillydroid_panel_padding"
+        android:paddingVertical="@dimen/sillydroid_space_sm"
+        android:saveEnabled="false"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textDirection="ltr"
+        android:textIsSelectable="true" />
+
+    <TextView
+        android:id="@+id/bootstrapSettingsLocationStatus"
+        style="@style/TextAppearance.SillyDroid.SettingsBody"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/sillydroid_space_xs"
+        android:accessibilityLiveRegion="polite"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/bootstrapSettingsLocationChoose"
+        style="@style/Widget.SillyDroid.SettingsButton.Outlined"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/sillydroid_field_vertical_spacing"
+        android:text="@string/bootstrap_settings_location_choose"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/bootstrapSettingsLocationAccess"
+        style="@style/Widget.SillyDroid.SettingsButton.Outlined"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/sillydroid_field_vertical_spacing"
+        android:text="@string/bootstrap_settings_location_access"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/bootstrapSettingsLocationPrivate"
+        style="@style/Widget.SillyDroid.SettingsButton.Outlined"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/sillydroid_field_vertical_spacing"
+        android:text="@string/bootstrap_settings_location_return"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/bootstrapSettingsLocationRestore"
+        style="@style/Widget.SillyDroid.SettingsButton.Outlined"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/sillydroid_field_vertical_spacing"
+        android:text="@string/bootstrap_settings_location_restore"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/bootstrapSettingsLocationUndo"
+        style="@style/Widget.SillyDroid.SettingsButton.Outlined"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/sillydroid_field_vertical_spacing"
+        android:text="@string/bootstrap_settings_location_undo"
+        android:visibility="gone" />
+</LinearLayout>

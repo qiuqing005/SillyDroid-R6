@@ -1,12 +1,25 @@
-# SillyDroid R7.1
+# SillyDroid R7.2
 
-面向 Android 10 及以上 ARM64 设备的非官方修改版。基于 [SillyDroid 1.0.1.69](https://github.com/jialmaster/SillyDroid/tree/725b5938ab17e1f8181b375affc4a23588f8845b) 和 [SillyTavern 1.19.1](https://github.com/SillyTavern/SillyTavern/tree/82b64a45c34facbc98ff4b9f33c067d3ccab6a17)，2026-12-16 更新。[独立网页版](https://github.com/qiuqing005/SillyTavern-R6) 可单独运行。
+面向 Android 10 及以上 ARM64 设备的非官方修改版。基于 [SillyDroid 1.0.1.69](https://github.com/jialmaster/SillyDroid/tree/725b5938ab17e1f8181b375affc4a23588f8845b) 和 [SillyTavern 1.19.1](https://github.com/SillyTavern/SillyTavern/tree/82b64a45c34facbc98ff4b9f33c067d3ccab6a17)。[独立网页版](https://github.com/qiuqing005/SillyTavern-R6) 可单独运行。
 
-**许可分开适用。** Android 宿主和宿主构建工具按 [PolyForm Noncommercial 1.0.0](LICENSE) 公开源码，仅限许可允许的用途。内置 SillyTavern 单独受 [AGPL-3.0](server/LICENSE) 约束。请同时阅读 [第三方声明](THIRD_PARTY_NOTICES.md)。[下载 R7.1 正式签名 APK、运行时源码和校验文件](https://github.com/qiuqing005/SillyDroid-R6/releases/tag/v7.1.0)。升级前请备份数据。
+**[下载 R7.2 正式版 APK](https://github.com/qiuqing005/SillyDroid-R6/releases/download/v7.2.0/SillyDroid-R7.2-1.0.1.69-ST1.19.1-arm64.apk)** · [发布说明与运行时源码](https://github.com/qiuqing005/SillyDroid-R6/releases/tag/v7.2.0)
+
+**升级前先导出备份，不要卸载 R7.1。** R7.2 沿用本分支正式签名和包名 `com.jm.sillydroid.r6`，版本码 `1810001079`。直接覆盖安装即可，升级不会自动移动存档。上游原版和调试版是不同应用，需另行导出、导入数据。
+
+**许可分开适用。** Android 宿主和宿主构建工具按 [PolyForm Noncommercial 1.0.0](LICENSE) 公开源码，仅限许可允许的用途。内置 SillyTavern 单独受 [AGPL-3.0](server/LICENSE) 约束。请同时阅读 [第三方声明](THIRD_PARTY_NOTICES.md)。
+
+## 自定义数据目录
+
+默认沿用应用私有存档，不主动申请存储权限。需要在手机文件管理器中直接访问时，打开 **宿主设置 → 数据与维护 → 选择本机共享文件夹**，选择内部共享存储的普通文件夹，确认路径后点 **一键迁移**。例如选择 `Documents/酒馆`，实际数据位于 `Documents/酒馆/SillyDroid/data/`。
+
+- 迁移前建议导出 ZIP。请预留一份副本的空间，迁移期间不要用其他程序编辑数据。应用会暂停服务、复制并逐文件回读比对，完成后切换并重启。不会覆盖已有 `SillyDroid` 文件夹。原副本保留，不再同步。
+- 迁移包括所有账号的聊天、角色、世界书、个人扩展、设置和 **API 密钥**。能访问共享目录的其他应用可能读取或修改它们。不希望暴露这些内容时请保持私有存储。宿主配置、服务端插件、全局扩展和运行程序仍在应用私有区。
+- **迁回私有目录** 会复制最新进度到新的私有副本。**紧急切回最初的私有副本** 只切换到旧进度，不合并、不删除数据。再次迁移前可点 **撤销紧急切回** 回到上次的目录。请将 ZIP 存在酒馆目录之外。清空数据只处理当前用户数据和宿主配置等，不清理其他存档副本。
+- 不支持云盘、外置存储卡、存储根目录或 `Android` 目录。系统需允许直接读写所选路径。不要删除隐藏的 `.sillydroid-location`。目录或权限丢失时会停止启动，请恢复原文件夹并点 **重新授权并检查目录**，或使用紧急切回。
 
 ## 万条聊天读档
 
-R7.1 包含手机用户设置抽屉优化和 Rust WebAssembly 消息索引。内置服务在保存时更新索引并准备响应，读档时校验内容。保留 JSONL 存档格式和普通插件接口。正式包名 `com.jm.sillydroid.r6`，版本码 `1810001078`，调试版数据不会自动迁入正式版。
+R7.2 沿用 R7.1 的内置服务，包含手机用户设置抽屉优化和 Rust WebAssembly 消息索引。内置服务在保存时更新索引并准备响应，读档时校验内容。保留 JSONL 存档格式和普通插件接口。下表为 R7.1 的历史测试，不代表手机共享目录的读写性能。
 
 | 操作（毫秒） | 官方 1.19.1 | R7 核心预览 | R7.1 APK 内置服务 |
 | --- | ---: | ---: | ---: |

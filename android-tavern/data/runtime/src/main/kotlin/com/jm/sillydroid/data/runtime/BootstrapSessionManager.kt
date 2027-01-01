@@ -1,6 +1,8 @@
 package com.jm.sillydroid.data.runtime
+
 import android.content.Context
 import android.util.Log
+import com.jm.sillydroid.core.common.UserDataAccess
 import com.jm.sillydroid.core.model.bootstrap.BootstrapCurrentLogTargets
 import com.jm.sillydroid.core.model.bootstrap.BootstrapEvent
 import com.jm.sillydroid.core.model.bootstrap.BootstrapFailureDiagnosis
@@ -191,6 +193,7 @@ class BootstrapSessionManager(
     private var rootfsAssetsRefreshed = false
 
     fun start(forceRestart: Boolean) {
+        if (UserDataAccess.switching) return
         if (!forceRestart) {
             if (bootstrapJob?.isActive == true) {
                 return
@@ -245,6 +248,9 @@ class BootstrapSessionManager(
             ),
             logLine = "lifecycle=${BootstrapLifecycle.PAUSING_FOR_SETTINGS} details=正在停止本地服务进程，完成后会进入设置状态。"
         )
+        if (UserDataAccess.switching && serverProcess == null && isVerifiedReady(managedReadinessUrl())) {
+            stopVerifiedServerForAssetRefresh(HostPaths.from(appContext), variant = true)
+        }
         stopManagedProcesses()
         publishSnapshot(
             currentSnapshot.copy(
@@ -317,6 +323,12 @@ class BootstrapSessionManager(
 
         try {
             val paths = HostPaths.from(appContext)
+            runCatching { paths.userDataDir }.onFailure {
+                pauseStartupForConfigIntervention(
+                    "当前数据目录不可用。请在「数据与维护」中恢复权限或切回原始私有目录。不会自动创建新存档。"
+                )
+                return
+            }
             val extractor = AssetExtractor(appContext)
             val readinessUrl = if (hasVariantReadiness(paths)) managedReadinessUrl() else readinessUrl()
 
